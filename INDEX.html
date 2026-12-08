@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Universal Search + Image Generator</title>
+<style>
+  :root {
+    --bg: #0f0f14;
+    --panel: #1a1a22;
+    --border: #2a2a36;
+    --text: #eaeaea;
+    --muted: #9a9aa8;
+    --accent: #4f7cff;
+    --accent-hover: #6b91ff;
+    --error: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 40px 20px 80px;
+    line-height: 1.6;
+  }
+  h1 { font-size: 1.8rem; margin-bottom: 6px; }
+  .sub { color: var(--muted); margin-bottom: 32px; font-size: 0.95rem; }
+  h2 { font-size: 1.15rem; margin: 36px 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  input, textarea {
+    width: 100%;
+    padding: 13px 15px;
+    font-size: 16px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    outline: none;
+    font-family: inherit;
+  }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  button {
+    margin-top: 12px;
+    padding: 12px 26px;
+    font-size: 16px;
+    font-weight: 600;
+    border-radius: 10px;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #answer {
+    white-space: pre-wrap;
+    background: var(--panel);
+    padding: 18px;
+    border-radius: 10px;
+    margin-top: 16px;
+    min-height: 44px;
+    border: 1px solid var(--border);
+  }
+  #answer.error { color: var(--error); }
+  #sources { margin-top: 12px; }
+  #sources a {
+    display: block;
+    color: #7fa6ff;
+    text-decoration: none;
+    font-size: 0.9rem;
+    margin-top: 6px;
+    word-break: break-all;
+  }
+  #sources a:hover { text-decoration: underline; }
+  #imgWrap { margin-top: 16px; }
+  #imgOut {
+    max-width: 100%;
+    border-radius: 12px;
+    display: none;
+    border: 1px solid var(--border);
+  }
+  #imgLoading { color: var(--muted); font-size: 0.9rem; }
+  .settings {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 24px;
+    font-size: 0.9rem;
+  }
+  .settings label { display: block; margin-top: 10px; color: var(--muted); }
+  .warning {
+    background: #3a2a12;
+    border: 1px solid #6b4f1a;
+    color: #ffcf7a;
+    padding: 12px 16px;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    margin-bottom: 20px;
+  }
+  footer { margin-top: 60px; color: var(--muted); font-size: 0.8rem; text-align: center; }
+</style>
+</head>
+<body>
+
+<h1>🔍 Search Everything + 🎨 Generate Images</h1>
+<p class="sub">A single-file website. Search the web for exact answers, or generate images from text.</p>
+
+<div class="warning">
+  ⚠️ <strong>Security notice:</strong> This file calls APIs directly from your browser, so your API keys will be visible to anyone who opens the page. Only use this for personal testing. For a public site, move the API calls to a backend server (see the Node.js version I gave earlier).
+</div>
+
+<!-- SETTINGS (keys stored in your browser's localStorage) -->
+<div class="settings">
+  <strong>API Settings</strong> (saved only in your browser, never sent anywhere except the API providers)
+  <label for="openaiKey">OpenAI API Key (for answers + images)</label>
+  <input id="openaiKey" type="password" placeholder="sk-..." />
+  <label for="exaKey">Exa API Key (for web search)</label>
+  <input id="exaKey" type="password" placeholder="your-exa-key" />
+  <button onclick="saveKeys()" style="margin-top:14px;padding:8px 18px;font-size:14px;">Save Keys</button>
+  <span id="saveStatus" style="color:var(--muted);font-size:0.85rem;margin-left:10px;"></span>
+</div>
+
+<!-- SEARCH -->
+<h2>Search the Web</h2>
+<input id="q" placeholder="Ask anything..." onkeydown="if(event.key==='Enter')doSearch()" />
+<button id="searchBtn" onclick="doSearch()">Search</button>
+<div id="answer"></div>
+<div id="sources"></div>
+
+<!-- IMAGE -->
+<h2>Generate an Image</h2>
+<input id="p" placeholder="Describe the image you want..." onkeydown="if(event.key==='Enter')doImage()" />
+<button id="imgBtn" onclick="doImage()">Generate Image</button>
+<div id="imgWrap">
+  <div id="imgLoading"></div>
+  <img id="imgOut" alt="Generated image" />
+</div>
+
+<footer>Built as a single HTML file · Host on GitHub Pages · Keys stay in your browser</footer>
+
+<script>
+/* ---------- KEY STORAGE ---------- */
+const KEY_OPENAI = 'usr_openai_key';
+const KEY_EXA = 'usr_exa_key';
+
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('openaiKey').value = localStorage.getItem(KEY_OPENAI) || '';
+  document.getElementById('exaKey').value = localStorage.getItem(KEY_EXA) || '';
+});
+
+function saveKeys() {
+  localStorage.setItem(KEY_OPENAI, document.getElementById('openaiKey').value.trim());
+  localStorage.setItem(KEY_EXA, document.getElementById('exaKey').value.trim());
+  const s = document.getElementById('saveStatus');
+  s.textContent = '✅ Saved';
+  setTimeout(() => (s.textContent = ''), 2000);
+}
+
+function getKeys() {
+  return {
+    openai: localStorage.getItem(KEY_OPENAI) || '',
+    exa: localStorage.getItem(KEY_EXA) || ''
+  };
+}
+
+/* ---------- SEARCH ---------- */
+async function doSearch() {
+  const q = document.getElementById('q').value.trim();
+  const answerEl = document.getElementById('answer');
+  const sourcesEl = document.getElementById('sources');
+  const btn = document.getElementById('searchBtn');
+
+  if (!q) return;
+  const { openai, exa } = getKeys();
+  if (!openai || !exa) {
+    answerEl.className = 'error';
+    answerEl.textContent = '⚠️ Please enter and save both API keys above first.';
+    return;
+  }
+
+  btn.disabled = true;
+  answerEl.className = '';
+  answerEl.textContent = 'Searching the web...';
+  sourcesEl.innerHTML = '';
+
+  try {
+    // 1. Search via Exa
+    const searchResp = await fetch('https://api.exa.ai/search', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': exa
+      },
+      body: JSON.stringify({
+        query: q,
+        numResults: 5,
+        contents: { text: { maxCharacters: 2000 } }
+      })
+    });
+
+    if (!searchResp.ok) {
+      const err = await searchResp.text();
+      throw new Error('Search API error: ' + err);
+    }
+    const searchData = await searchResp.json();
+    const results = searchData.results || [];
+
+    if (results.length === 0) {
+      answerEl.textContent = 'No search results found.';
+      btn.disabled = false;
+      return;
+    }
+
+    const context = results
+      .map((r, i) => `[${i + 1}] ${r.title}\n${r.text || ''}\nURL: ${r.url}`)
+      .join('\n\n');
+
+    // 2. Ask OpenAI for exact answer from results
+    answerEl.textContent = 'Reading results and composing answer...';
+
+    const aiResp = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + openai
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          {
+            role: 'system',
+            content: 'Answer the user question using ONLY the provided search results. Be exact and cite sources as [1], [2]. If the answer is not in the results, say "Not found in the search results."'
+          },
+          {
+            role: 'user',
+            content: `Search results:\n${context}\n\nQuestion: ${q}`
+          }
+        ]
+      })
+    });
+
+    if (!aiResp.ok) {
+      const err = await aiResp.text();
+      throw new Error('OpenAI error: ' + err);
+    }
+    const aiData = await aiResp.json();
+    answerEl.textContent = aiData.choices[0].message.content;
+
+    sourcesEl.innerHTML = results
+      .map((r, i) => `<a href="${r.url}" target="_blank" rel="noopener">[${i + 1}] ${escapeHtml(r.title || r.url)}</a>`)
+      .join('');
+  } catch (e) {
+    answerEl.className = 'error';
+    answerEl.textContent = '❌ ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- IMAGE ---------- */
+async function doImage() {
+  const p = document.getElementById('p').value.trim();
+  const btn = document.getElementById('imgBtn');
+  const img = document.getElementById('imgOut');
+  const loading = document.getElementById('imgLoading');
+
+  if (!p) return;
+  const { openai } = getKeys();
+  if (!openai) {
+    alert('⚠️ Please enter and save your OpenAI API key first.');
+    return;
+  }
+
+  btn.disabled = true;
+  img.style.display = 'none';
+  img.src = '';
+  loading.textContent = 'Generating image... (can take 10–30 seconds)';
+
+  try {
+    const resp = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + openai
+      },
+      body: JSON.stringify({
+        model: 'gpt-image-1',
+        prompt: p,
+        n: 1,
+        size: '1024x1024'
+      })
+    });
+
+    if (!resp.ok) {
+      const err = await resp.text();
+      throw new Error('Image API error: ' + err);
+    }
+    const data = await resp.json();
+    const item = data.data[0];
+    const src = item.b64_json ? `data:image/png;base64,${item.b64_json}` : item.url;
+
+    img.src = src;
+    img.style.display = 'block';
+    loading.textContent = '';
+  } catch (e) {
+    loading.textContent = '';
+    alert('❌ ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- UTIL ---------- */
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+</script>
+</body>
+</html>
